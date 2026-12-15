@@ -1,35 +1,35 @@
 # webapp-gitops
 
-GitOps repo for the guestbook app (FastAPI + MySQL write server + 2 read replicas).
-Argo CD watches the `main` branch and keeps the `webapp-stack` namespace equal to what is in Git.
+This is the GitOps repo for my guestbook app from the Kubernetes course (FastAPI + one MySQL write server + two MySQL read replicas). I don't run `helm install` for it anymore. Argo CD runs inside my minikube cluster, watches the `main` branch here, and makes the `webapp-stack` namespace look like what is in Git.
 
-## Layout
+The full write-up with screenshots is in my course repo: [Kubernetes-Course-Tasks/Task-5](https://github.com/ahmedm-sallam/Kubernetes-Course-Tasks/tree/master/Task-5).
+
+## What is in here
 
 ```text
 webapp-gitops/
 ├── charts/
-│   └── webapp-stack/          # Helm chart: probes, rolling update, preStop, PDB
+│   └── webapp-stack/          # my Helm chart from Task 3, plus probes, rolling update, preStop and a PDB
 ├── environments/
 │   └── dev/
-│       └── values.yaml        # only what differs for dev (image tag, readiness path)
+│       └── values.yaml        # only what is different for dev (image tag and readiness path)
 └── argocd/
     └── application.yaml       # the Argo CD Application "webapp"
 ```
 
 ## How Argo CD uses it
 
-1. `argocd/application.yaml` is applied once with `kubectl apply -f argocd/application.yaml`.
-2. Argo CD clones this repo, runs `helm template` on `charts/webapp-stack` with release name `webapp`
-   and the extra values file `../../environments/dev/values.yaml` (path is relative to the chart folder).
-3. It applies the result to namespace `webapp-stack`.
-   - `prune: true`: objects removed from Git are deleted from the cluster.
-   - `selfHeal: true`: manual `kubectl` changes are reverted.
+1. I applied `argocd/application.yaml` one time with `kubectl apply`. That was the last `kubectl apply` for the app.
+2. Argo CD clones this repo and runs `helm template` on `charts/webapp-stack`, with release name `webapp` and the extra values file `../../environments/dev/values.yaml`. The path is relative to the chart folder, that's why it starts with `../../`.
+3. It applies the result to the `webapp-stack` namespace.
+   - `prune: true`: if I remove something from Git, Argo CD deletes it from the cluster.
+   - `selfHeal: true`: if I change something by hand with `kubectl`, Argo CD changes it back.
 
-`helm list` shows nothing, because Argo CD (not Helm) owns the objects.
+Because Argo CD applies the YAML itself, `helm list` shows nothing.
 
-## Releasing
+## How I release and roll back
 
-Change `environments/dev/values.yaml`, commit and push. For example, to move dev to `task5`:
+To release, I change `environments/dev/values.yaml`, commit and push. This is how dev went from `task3` to `task5`:
 
 ```yaml
 app:
@@ -38,13 +38,12 @@ app:
   readinessPath: /ready
 ```
 
-Roll back with `git revert <commit>` and push.
+To roll back, I run `git revert` on the release commit and push. The history keeps both the release and the rollback.
 
 ## Notes
 
-- The chart Secret has the course test passwords from Task 3. Do not do this with real passwords
-  (use Sealed Secrets or External Secrets).
-- Check the chart locally before pushing:
+- The Secret in the chart has the test passwords from the course. That's OK for practice, but with real passwords I would use Sealed Secrets or External Secrets and never put them in Git.
+- Before pushing I check the chart locally:
 
   ```bash
   helm lint charts/webapp-stack -f environments/dev/values.yaml
